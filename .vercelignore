@@ -1,0 +1,5 @@
+.openai/
+.sites-runtime/
+.data/
+.env*
+test/
