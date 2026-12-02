@@ -4,8 +4,11 @@ import { handler } from '../server/service.js';
 const path = id => 'rooms/' + id + '.json';
 export default handler({
   async read(id) {
-    const blob = await get(path(id), { access: 'private', useCache: false });
+    // Compressed responses carry a weak ETag that Blob rejects on conditional writes.
+    const blob = await get(path(id), { access: 'private', useCache: false,
+      headers: { 'Accept-Encoding': 'identity' } });
     if (!blob) return null;
+    if (!blob.blob.etag || blob.blob.etag.startsWith('W/')) throw new Error('Missing strong Blob ETag');
     return { room: await new Response(blob.stream).json(), version: blob.blob.etag };
   },
   async write(id, room, version) {
