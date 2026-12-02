@@ -7,6 +7,8 @@ Web tiếng Việt để các thành viên cùng theo dõi một dây họ trên
 | Họ Gia Đình Thân Thiết | 1.000.000 ₫ | 9% |
 | Họ Đồng Nghiệp Văn Phòng | 2.000.000 ₫ | 18% |
 
+Hai tỷ lệ trong bảng là mặc định của mẫu. Chủ họ có thể đặt mức riêng khi tạo sổ hoặc chọn **Cài đặt trần bỏ lãi của dây họ** để đổi cho các kỳ chưa mở. Mức của từng kỳ được giữ nguyên sau khi mở. Ứng dụng nhận từ 0 đến 20%/năm với tối đa hai chữ số thập phân.
+
 Chủ họ tạo sổ, gửi đường mời, duyệt thành viên rồi khóa danh sách. Mỗi thành viên chưa lĩnh nộp một phiếu mỗi kỳ và có thể sửa trước khi chốt. Sau khi đủ phiếu, chủ họ chốt kết quả. Chủ họ xác nhận từng khoản góp và người lĩnh xác nhận đã nhận đủ để mở kỳ sau.
 
 Trần VND mỗi phần được làm tròn xuống từ mệnh giá × tỷ lệ năm × số kỳ còn lại ÷ 12 cho dây hàng tháng. Có thể nhập 0, số nguyên như 90000 hoặc số có phân nhóm như 90.000. Kỳ cuối có trần 0 ₫.

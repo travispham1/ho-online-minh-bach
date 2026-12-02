@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { GROUP_TYPES, MAX_MEMBERS, calculateLegalBidCap, validateBidAmount, resolveModeBBids, calculateModeBRound } from '../src/ledger.js';
+import { GROUP_TYPES, MAX_MEMBERS, parseAnnualRate, calculateLegalBidCap, validateBidAmount, resolveModeBBids, calculateModeBRound } from '../src/ledger.js';
 
 export class RoomError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -16,21 +16,26 @@ function displayName(value) {
   return value.trim();
 }
 function newMember(key, name, status) { return { id: hex(12), key, name: displayName(name), status }; }
+function checkedRate(value) {
+  const rate = parseAnnualRate(value);
+  requireThat(rate !== null, 400, 'Nhập từ 0 đến 20%/năm, tối đa hai chữ số thập phân.');
+  return rate;
+}
 export function createRoom(id, key, input) {
   const type = Object.hasOwn(GROUP_TYPES, input.type) && GROUP_TYPES[input.type];
   requireThat(type, 400, 'Chọn dây Gia Đình hoặc Văn Phòng.');
   const creator = newMember(key, input.name, 'active');
-  return { id, title: displayName(input.title || type.name), type: input.type, rate: type.rate,
+  return { id, title: displayName(input.title || type.name), type: input.type, rate: input.rate === undefined ? type.rate : checkedRate(input.rate),
     denomination: type.denomination, cycle: 'monthly', host: creator.id, invite: hex(16),
     members: [creator], history: [], round: null, phase: 'forming', revision: 1 };
 }
 function terms(room) {
   return { denomination: room.denomination, totalMembers: room.members.filter(m => m.status === 'active').length,
-    roundNumber: room.round.number, cycle: room.cycle, groupMaxRatePct: room.rate };
+    roundNumber: room.round.number, cycle: room.cycle, groupMaxRatePct: room.round.rate ?? room.rate };
 }
 function openRound(room) {
   room.phase = 'bidding';
-  room.round = { number: room.history.length + 1, bids: {}, confirmed: [] };
+  room.round = { number: room.history.length + 1, rate: room.rate, bids: {}, confirmed: [] };
 }
 export function changeRoom(room, key, input) {
   const who = room.members.find(m => m.key === key);
@@ -44,8 +49,18 @@ export function changeRoom(room, key, input) {
   requireThat(who?.status === 'active', 403, 'Bạn chưa được duyệt vào dây họ.');
   const host = who.id === room.host;
   const active = room.members.filter(m => m.status === 'active');
-  if (['approve', 'reject', 'start', 'finalize', 'confirm'].includes(input.action))
+  if (['approve', 'reject', 'start', 'finalize', 'confirm', 'setRate'].includes(input.action))
     requireThat(host, 403, 'Chỉ chủ họ được thực hiện thao tác này.');
+  if (input.action === 'setRate') {
+    requireThat(room.phase === 'forming' || (room.round && room.round.number < active.length), 409, 'Dây họ đã mở kỳ cuối.');
+    requireThat(input.expectedRound === (room.round?.number ?? 0), 409, 'Kỳ họ vừa thay đổi. Hãy xem lại trước khi lưu.');
+    const rate = checkedRate(input.rate);
+    // Sổ tạo trước phiên bản có tùy chỉnh chỉ lưu tỷ lệ ở cấp dây họ.
+    for (const past of room.history) past.rate ??= room.rate;
+    if (room.round) room.round.rate ??= room.rate;
+    room.rate = rate;
+    return;
+  }
   if (input.action === 'approve' || input.action === 'reject') {
     const member = room.members.find(m => m.id === input.memberId && m.status === 'pending');
     requireThat(room.phase === 'forming' && member, 409, 'Yêu cầu này đã thay đổi.');
@@ -85,7 +100,7 @@ export function changeRoom(room, key, input) {
     if (!r.confirmed.includes(input.memberId)) r.confirmed.push(input.memberId);
   } else if (input.action === 'received') {
     requireThat(room.phase === 'collecting' && r.winnerId === who.id && r.confirmed.length === active.length, 409, 'Người lĩnh xác nhận sau khi chủ họ ghi nhận đủ tiền góp.');
-    room.history.push(publicRound(r));
+    room.history.push({ ...publicRound(r), rate: r.rate ?? room.rate });
     if (room.history.length === active.length) { room.phase = 'done'; room.round = null; }
     else openRound(room);
   } else throw new RoomError(400, 'Thao tác không hợp lệ.');
@@ -103,8 +118,9 @@ export function roomView(room, key) {
   const members = room.members.filter(m => host || m.status === 'active').map(({ id, name, status }) => ({ id, name, status }));
   const round = room.round;
   return { ...header, phase: room.phase, type: room.type, rate: room.rate, denomination: room.denomination,
-    host: room.host, invite: host && room.phase === 'forming' ? room.invite : null, members, history: room.history,
-    round: round && { ...publicRound(round), cap: calculateLegalBidCap(terms(room)).maxBidPerShare,
+    host: room.host, invite: host && room.phase === 'forming' ? room.invite : null, members,
+    history: room.history.map(past => ({ ...past, rate: past.rate ?? room.rate })),
+    round: round && { ...publicRound(round), rate: round.rate ?? room.rate, cap: calculateLegalBidCap(terms(room)).maxBidPerShare,
       eligible: !room.history.some(r => r.winnerId === me.id), myBid: round.bids[me.id] ?? null,
       bidCount: Object.keys(round.bids).length, voters: members.filter(m => m.status === 'active').length - room.history.length } };
 }

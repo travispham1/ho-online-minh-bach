@@ -146,3 +146,13 @@ button:disabled { cursor: not-allowed }
 .shared .small,.shared-facts span {color:#5c7062;font-size:.88rem}
 .shared-facts {margin-top:1rem; justify-content:flex-start; gap:2rem}
 .shared-facts strong,.shared-facts span {display:block}
+.rate-settings {margin-top:1rem; padding:.7rem 0; border-top:1px solid #d6dfd4}
+.rate-settings summary {cursor:pointer;font-weight:650}
+.rate-settings form,.rate-field {display:grid;gap:.45rem}
+.rate-field input {border:1px solid #aab9ad;border-radius:.5rem;background:transparent;width:100%;padding:.6rem .75rem;font-size:1rem}
+.rate-field small {color:#a3312c}
+.rate-settings form {margin:.8rem 0}
+.rate-settings form > div {display:flex;gap:.6rem;flex-wrap:wrap}
+.rate-settings button {padding:.55rem .8rem;background:#194f40;color:white;border-radius:.5rem}
+.rate-settings button.secondary {background:#e8eee6;color:#214839}
+.rate-settings button:disabled {opacity:.5}

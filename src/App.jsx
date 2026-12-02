@@ -10,10 +10,11 @@ import {
 } from 'lucide-react';
 
 import { QRCodeSVG } from 'qrcode.react';
+import { RateSettings } from './RateSettings.jsx';
 import { Brand, LoginScreen } from './LoginScreen.jsx';
 import { createInitialSeedState, migrateSavedState } from './sample.js';
 import {
-  LEGAL_DISCLAIMER,
+  GROUP_TYPES, parseAnnualRate, LEGAL_DISCLAIMER,
   MIN_MEMBERS,
   formatVND,
   formatDateVN,
@@ -842,7 +843,7 @@ function CreateGroupWizard({ currentUser, cardBg, mutedText, onClose, onCreated 
       }
     }
     if (step === 3 && mode === 'B') {
-      if (maxAnnualRatePct < 0 || maxAnnualRatePct > 20) {
+      if (parseAnnualRate(maxAnnualRatePct) === null) {
         setError('Nhập mức lãi từ 0 đến 20%/năm cho bản mô phỏng.');
         return;
       }
@@ -1061,7 +1062,8 @@ function CreateGroupWizard({ currentUser, cardBg, mutedText, onClose, onCreated 
                     min={0}
                     max={20}
                     value={maxAnnualRatePct}
-                    onChange={(e) => setMaxAnnualRatePct(Number(e.target.value))}
+                    step="0.01"
+                    onChange={(e) => setMaxAnnualRatePct(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-xl border border-stone-300 dark:border-slate-600 bg-transparent font-bold"
                   />
                   <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
@@ -1756,6 +1758,17 @@ function OverviewTab({ group, isHostRole, cardBg, mutedText, onSelectRound, upda
 
   return (
     <div className="space-y-4">
+      {isHostRole && group.mode === 'B' && group.status !== 'completed' &&
+        (!group.locked || group.rounds.some(r => r.status === 'upcoming')) && <RateSettings
+          key={group.id + ':' + group.maxAnnualRatePct} rate={group.maxAnnualRatePct}
+          templateRate={group.id === 'grp_gd_01' ? GROUP_TYPES.family.rate : group.id === 'grp_vp_02' ? GROUP_TYPES.office.rate : undefined}
+          nextRound={group.rounds.find(r => r.status === 'upcoming')?.roundNumber ?? 1}
+          onSave={rate => {
+            updateGroup(group.id, g => ({ ...g, maxAnnualRatePct: rate,
+              rounds: g.rounds.map(r => r.status === 'upcoming' ? r : { ...r, maxAnnualRatePct: r.maxAnnualRatePct ?? g.maxAnnualRatePct }) }),
+              `Đổi trần mặc định thành ${rate}%/năm cho các kỳ chưa mở.`);
+            showToast('Đã lưu mức mặc định cho dây họ.');
+          }} />}
       {/* Seed bất biến nếu có */}
       {group.drawSeed && (
         <div className="p-3 rounded-2xl bg-teal-50 dark:bg-teal-900/30 border border-teal-200 dark:border-teal-800 text-xs flex items-center justify-between">
@@ -1994,7 +2007,7 @@ function RoundTab({
           totalMembers: group.members.length,
           roundNumber: round.roundNumber,
           cycle: group.cycle,
-          groupMaxRatePct: group.maxAnnualRatePct,
+          groupMaxRatePct: round.maxAnnualRatePct ?? group.maxAnnualRatePct,
         })
       : null;
 
@@ -2022,7 +2035,7 @@ function RoundTab({
       totalMembers: group.members.length,
       roundNumber: round.roundNumber,
       cycle: group.cycle,
-      groupMaxRatePct: group.maxAnnualRatePct,
+      groupMaxRatePct: round.maxAnnualRatePct ?? group.maxAnnualRatePct,
     });
     if (!check.valid) {
       setBidError(check.error);

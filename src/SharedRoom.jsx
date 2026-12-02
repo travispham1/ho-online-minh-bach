@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Brand } from './LoginScreen.jsx';
-import { GROUP_TYPES, formatVND, validateBidAmount, getPeriodsPerYear } from './ledger.js';
+import { RateField, RateSettings } from './RateSettings.jsx';
+import { GROUP_TYPES, parseAnnualRate, formatVND, validateBidAmount, getPeriodsPerYear } from './ledger.js';
 
 const storageKey = 'ho_shared_memberships_v1';
 const randomHex = length => Array.from(crypto.getRandomValues(new Uint8Array(length)), n => n.toString(16).padStart(2, '0')).join('');
@@ -29,6 +30,7 @@ export default function SharedRoom() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [type, setType] = useState('family');
+  const [createRate, setCreateRate] = useState(String(GROUP_TYPES.family.rate));
   const [name, setName] = useState('');
   const [title, setTitle] = useState('');
   const [recovery, setRecovery] = useState('');
@@ -79,7 +81,7 @@ export default function SharedRoom() {
       draftSession.current = s;
       // Save before sending so that a lost response can be retried with the same identity.
       remember({ ...s, title: title || GROUP_TYPES[type].name, pending: true });
-      const next = await request(s, requested ? 'join' : 'create', { type, name, title, invite });
+      const next = await request(s, requested ? 'join' : 'create', requested ? { name, invite } : { type, name, title, rate: createRate });
       enter({ id: s.id, key: s.key }, next);
     });
   }
@@ -102,7 +104,7 @@ export default function SharedRoom() {
   const memberName = id => room?.members?.find(m => m.id === id)?.name || 'Thành viên';
   const members = room?.members?.filter(m => m.status === 'active') || [];
   const pending = room?.members?.filter(m => m.status === 'pending') || [];
-  const terms = r && { denomination: room.denomination, totalMembers: members.length, roundNumber: r.number, cycle: 'monthly', groupMaxRatePct: room.rate };
+  const terms = r && { denomination: room.denomination, totalMembers: members.length, roundNumber: r.number, cycle: 'monthly', groupMaxRatePct: r.rate ?? room.rate };
   const check = terms && bid !== '' ? validateBidAmount({ ...terms, bidAmount: bid }) : null;
   const inviteUrl = room?.invite && location.origin + location.pathname + '?so=' + room.id + '#moi=' + room.invite;
   const saved = Object.values(savedRooms()).filter(s => !s.pending);
@@ -116,13 +118,14 @@ export default function SharedRoom() {
         {(!requested || invite) && <form onSubmit={open}>
           <label>Tên của bạn<input autoComplete="given-name" required maxLength={60} value={name} onChange={e => setName(e.target.value)} /></label>
           {!requested && <>
-            <label>Mẫu dây họ<select value={type} onChange={e => setType(e.target.value)}>
+            <label>Mẫu dây họ<select value={type} onChange={e => { setType(e.target.value); setCreateRate(String(GROUP_TYPES[e.target.value].rate)); }}>
               {Object.entries(GROUP_TYPES).map(([key, t]) => <option key={key} value={key}>{t.name} · {t.rate}%/năm</option>)}
             </select></label>
+            <RateField value={createRate} onChange={setCreateRate} />
             <label>Tên dây họ<input placeholder={GROUP_TYPES[type].name} maxLength={60} value={title} onChange={e => setTitle(e.target.value)} /></label>
             <p>{formatVND(GROUP_TYPES[type].denomination)}/phần · Hàng tháng · 2–10 người</p>
           </>}
-          <button disabled={busy}>{requested ? 'Gửi yêu cầu' : 'Tạo sổ chung'}</button>
+          <button disabled={busy || (!requested && parseAnnualRate(createRate) === null)}>{requested ? 'Gửi yêu cầu' : 'Tạo sổ chung'}</button>
         </form>}
         {requested && !invite && <p>Dùng đường mời do chủ họ gửi, hoặc nhập mã cá nhân bên dưới để mở sổ trên thiết bị mới.</p>}
       </section>
@@ -135,7 +138,12 @@ export default function SharedRoom() {
         {room.phase === 'pending' ? <p>Đang chờ chủ họ duyệt yêu cầu của bạn.</p> : <>
           <p>{isHost ? 'Chủ họ' : 'Thành viên'} · {memberName(room.me)} · {members.length} người</p>
           <div className="shared-facts"><div><span>Phần họ mỗi tháng</span><strong>{formatVND(room.denomination)}</strong></div>
-          <div><span>Trần bỏ lãi</span><strong>{room.rate}%/năm</strong></div></div></>}
+          <div><span>Trần mặc định của dây họ</span><strong>{room.rate}%/năm</strong></div></div>
+          {isHost && (room.phase === 'forming' || (r && r.number < members.length)) &&
+            <RateSettings key={room.id + ':' + room.rate} rate={room.rate} templateRate={GROUP_TYPES[room.type].rate}
+              nextRound={(r?.number ?? 0) + 1} busy={busy}
+              onSave={rate => act('setRate', { rate, expectedRound: r?.number ?? 0 })} />}
+        </>}
       </section>
       {room.phase === 'forming' && <section className="shared-card"><h2>Thành viên</h2>
         {inviteUrl && <label>Đường mời tham gia<input readOnly value={inviteUrl} onFocus={e => e.target.select()} /></label>}
@@ -146,7 +154,7 @@ export default function SharedRoom() {
       {r && <section className="shared-card" key={r.number}><h2>Kỳ {r.number}/{members.length} · {room.phase === 'bidding' ? 'Bỏ lãi' : 'Góp họ'}</h2>
         {room.phase === 'bidding' ? <>
           <p>Mức tối đa mỗi phần là <strong>{formatVND(r.cap)}</strong>.</p>
-          <p className="small">{formatVND(room.denomination)} × {room.rate}% × {members.length - r.number} kỳ còn lại ÷ {getPeriodsPerYear(terms.cycle)} kỳ/năm.</p>
+          <p className="small">{formatVND(room.denomination)} × {terms.groupMaxRatePct}% × {members.length - r.number} kỳ còn lại ÷ {getPeriodsPerYear(terms.cycle)} kỳ/năm.</p>
           {r.eligible ? <form onSubmit={e => { e.preventDefault(); act('bid',{amount:bid}); }}>
             <label>Lãi bạn muốn bỏ (VND)<input type="text" inputMode="numeric" maxLength={20} required placeholder={'0 – '+formatVND(r.cap)} value={bid} onChange={e => setBid(e.target.value)} /></label>
             {check && !check.valid && <p role="alert" className="shared-error">{check.error}</p>}
@@ -156,14 +164,14 @@ export default function SharedRoom() {
           <p>{r.bidCount}/{r.voters} phiếu đã nộp. Có thể bỏ 0 ₫.</p>
           {isHost && <button className="secondary" disabled={busy || r.bidCount !== r.voters} onClick={() => act('finalize')}>Chốt và công bố kết quả</button>}
         </> : <>
-          <p>Người lĩnh <strong>{memberName(r.winnerId)}</strong> · Bỏ lãi {formatVND(r.winningBid)} · Tổng lĩnh <strong>{formatVND(r.total)}</strong></p>
+          <p>Người lĩnh <strong>{memberName(r.winnerId)}</strong> · Trần kỳ này {r.rate}%/năm · Bỏ lãi {formatVND(r.winningBid)} · Tổng lĩnh <strong>{formatVND(r.total)}</strong></p>
           {r.contributions.map(c => <div className="shared-row" key={c.memberId}><span>{memberName(c.memberId)}<br/><strong>{formatVND(c.amount)}</strong></span>
             {r.confirmed.includes(c.memberId) ? <span>Đã góp</span> : isHost ? <button disabled={busy} onClick={() => act('confirm',{memberId:c.memberId})}>Xác nhận đã góp</button> : <span>Chờ xác nhận</span>}</div>)}
           {room.me === r.winnerId && <button disabled={busy || r.confirmed.length !== members.length} onClick={() => act('received')}>Xác nhận đã lĩnh đủ</button>}
         </>}
       </section>}
       {room.phase === 'done' && <section className="shared-card"><h2>Dây họ đã hoàn tất</h2></section>}
-      {!!room.history?.length && <section className="shared-card"><h2>Các kỳ đã lĩnh</h2>{room.history.map(h => <details key={h.number}><summary>Kỳ {h.number} · {memberName(h.winnerId)} · {formatVND(h.total)}</summary><p>Bỏ lãi {formatVND(h.winningBid)}</p>{h.contributions.map(c => <p key={c.memberId}>{memberName(c.memberId)} · {formatVND(c.amount)}</p>)}</details>)}</section>}
+      {!!room.history?.length && <section className="shared-card"><h2>Các kỳ đã lĩnh</h2>{room.history.map(h => <details key={h.number}><summary>Kỳ {h.number} · {memberName(h.winnerId)} · {formatVND(h.total)}</summary><p>Trần kỳ này {h.rate}%/năm · Bỏ lãi {formatVND(h.winningBid)}</p>{h.contributions.map(c => <p key={c.memberId}>{memberName(c.memberId)} · {formatVND(c.amount)}</p>)}</details>)}</section>}
       <section className="shared-card"><details onToggle={e => setIssuedKey(e.currentTarget.open)}><summary>Mã cá nhân để mở sổ trên thiết bị khác</summary>{issuedKey && <label>Giữ riêng mã này. Người có mã có thể thao tác dưới tên bạn.<input readOnly value={session.id + '.' + session.key} onFocus={e => e.target.select()} /></label>}</details></section>
     </>}
   </main>;

@@ -10,6 +10,14 @@ export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 10;
 export const LEGAL_MAX_ANNUAL_RATE_PCT = 20;
 
+export function parseAnnualRate(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const text = String(value).trim().replace(',', '.');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
+  const pct = Number(text);
+  return pct <= LEGAL_MAX_ANNUAL_RATE_PCT ? pct : null;
+}
+
 /** Định dạng số nguyên VND: 1.000.000 ₫ */
 export function formatVND(amount) {
   const n = Math.trunc(Number(amount) || 0);
