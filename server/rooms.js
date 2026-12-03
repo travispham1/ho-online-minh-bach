@@ -22,7 +22,7 @@ function checkedRate(value) {
   return rate;
 }
 export function createRoom(id, key, input) {
-  const type = Object.hasOwn(GROUP_TYPES, input.type) && GROUP_TYPES[input.type];
+  const type = typeof input.type === 'string' && Object.hasOwn(GROUP_TYPES, input.type) && GROUP_TYPES[input.type];
   requireThat(type, 400, 'Chọn dây Gia Đình hoặc Văn Phòng.');
   const creator = newMember(key, input.name, 'active');
   return { id, title: displayName(input.title || type.name), type: input.type, rate: input.rate === undefined ? type.rate : checkedRate(input.rate),

@@ -6,7 +6,8 @@ async function serveApi(server) {
   server.middlewares.use('/api/so', localApi());
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [viteSingleFile(), { name: 'local-shared-rooms', configureServer: serveApi, configurePreviewServer: serveApi }],
-});
+  server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '**/.vercel/**', '**/.openai/**'] } },
+  plugins: [mode !== 'vercel' && viteSingleFile(), { name: 'local-shared-rooms', configureServer: serveApi, configurePreviewServer: serveApi }],
+}));

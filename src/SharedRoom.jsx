@@ -91,6 +91,13 @@ export default function SharedRoom() {
       if (viewId.current === next.id) { accept(next); if (action === 'bid') setBid(''); }
     });
   }
+  function forgetDevice() {
+    if (!window.confirm('Xóa mã của sổ này khỏi trình duyệt? Bạn cần mã cá nhân đã cất riêng để mở lại.')) return;
+    const records = savedRooms();
+    delete records[session.id];
+    localStorage.setItem(storageKey, JSON.stringify(records));
+    location.replace('?chung=1');
+  }
   function restore(event) {
     event.preventDefault();
     run(async () => {
@@ -172,7 +179,8 @@ export default function SharedRoom() {
       </section>}
       {room.phase === 'done' && <section className="shared-card"><h2>Dây họ đã hoàn tất</h2></section>}
       {!!room.history?.length && <section className="shared-card"><h2>Các kỳ đã lĩnh</h2>{room.history.map(h => <details key={h.number}><summary>Kỳ {h.number} · {memberName(h.winnerId)} · {formatVND(h.total)}</summary><p>Trần kỳ này {h.rate}%/năm · Bỏ lãi {formatVND(h.winningBid)}</p>{h.contributions.map(c => <p key={c.memberId}>{memberName(c.memberId)} · {formatVND(c.amount)}</p>)}</details>)}</section>}
-      <section className="shared-card"><details onToggle={e => setIssuedKey(e.currentTarget.open)}><summary>Mã cá nhân để mở sổ trên thiết bị khác</summary>{issuedKey && <label>Giữ riêng mã này. Người có mã có thể thao tác dưới tên bạn.<input readOnly value={session.id + '.' + session.key} onFocus={e => e.target.select()} /></label>}</details></section>
+      <section className="shared-card"><details onToggle={e => setIssuedKey(e.currentTarget.open)}><summary>Mã cá nhân để mở sổ trên thiết bị khác</summary>{issuedKey && <label>Giữ riêng mã này. Người có mã có thể thao tác dưới tên bạn.<input readOnly value={session.id + '.' + session.key} onFocus={e => e.target.select()} /></label>}</details>
+        <button className="secondary" disabled={busy} onClick={forgetDevice}>Quên sổ trên thiết bị này</button></section>
     </>}
   </main>;
 }
