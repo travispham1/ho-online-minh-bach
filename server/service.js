@@ -1,12 +1,14 @@
 import { createRoom, changeRoom, roomView, identity, RoomError } from './rooms.js';
 
-const actions = new Set(['create', 'read', 'join', 'approve', 'reject', 'start', 'bid', 'setRate', 'finalize', 'confirm', 'received']);
+import { issueCode, recoverSession } from './recovery.js';
+const actions = new Set(['issueCode', 'recover', 'create', 'read', 'join', 'approve', 'reject', 'start', 'bid', 'setRate', 'finalize', 'confirm', 'received']);
 const maxBytes = 8192;
 
 export async function roomRequest(store, secret, body) {
   if (!body || typeof body !== 'object') throw new RoomError(400, 'Dữ liệu yêu cầu không hợp lệ.');
   const { id, action } = body;
   if (!actions.has(action)) throw new RoomError(400, 'Thao tác không hợp lệ.');
+  if (action === 'recover') return recoverSession(store, body.code);
   const key = identity(id, secret);
   for (let attempt = 0; attempt < 4; attempt++) {
     const saved = await store.read(id);
@@ -17,6 +19,10 @@ export async function roomRequest(store, secret, body) {
     }
     if (!saved) throw new RoomError(404, 'Không tìm thấy dây họ.');
     const room = saved.room;
+    if (action === 'issueCode') {
+      roomView(room, key);
+      return issueCode(store, id, secret);
+    }
     if (action === 'create' || action === 'read') return roomView(room, key);
     if (action === 'join' && room.members.some(member => member.key === key)) return roomView(room, key);
     changeRoom(room, key, body);
@@ -29,21 +35,23 @@ export async function roomRequest(store, secret, body) {
 export function handler(store) {
   // A bounded per-instance limit for the public room creation endpoint.
   const creations = new Map();
+  const recoveries = new Map();
   let windowEnds = 0;
-  function limitCreation(req) {
+  function limitRequests(req, counts, limit) {
     const now = Date.now();
     if (now >= windowEnds) {
       creations.clear();
+      recoveries.clear();
       windowEnds = now + 60000;
     }
     const client = process.env.VERCEL === '1'
       ? req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for']
       : req.socket?.remoteAddress;
-    const count = creations.get(client) || 0;
-    if (count >= 8 || (!count && creations.size >= 4096)) {
-      throw new RoomError(429, 'Đã gửi nhiều yêu cầu tạo sổ. Vui lòng thử lại sau một phút.');
+    const count = counts.get(client) || 0;
+    if (count >= limit || (!count && counts.size >= 4096)) {
+      throw new RoomError(429, 'Đã gửi nhiều yêu cầu. Vui lòng thử lại sau một phút.');
     }
-    creations.set(client, count + 1);
+    counts.set(client, count + 1);
   }
   return async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
@@ -73,8 +81,9 @@ export function handler(store) {
       const secret = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization || '')?.[1];
       if (body?.action === 'create') {
         identity(body.id, secret);
-        limitCreation(req);
+        limitRequests(req, creations, 8);
       }
+      if (body?.action === 'recover') limitRequests(req, recoveries, 20);
       res.end(JSON.stringify(await roomRequest(store, secret, body)));
     } catch (err) {
       if (err.status === 429) res.setHeader('Retry-After', '60');

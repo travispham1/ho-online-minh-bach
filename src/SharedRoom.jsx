@@ -13,8 +13,8 @@ function remember(session) {
 }
 async function request(session, action, fields = {}) {
   const response = await fetch('/api/so', { method: 'POST', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.key },
-    body: JSON.stringify({ ...fields, id: session.id, action }) });
+    headers: { 'Content-Type': 'application/json', ...(session && { Authorization: 'Bearer ' + session.key }) },
+    body: JSON.stringify({ ...fields, id: session?.id, action }) });
   if (!response.headers.get('content-type')?.includes('application/json')) throw Error('Sổ chung cần máy chủ Họ Online đang hoạt động.');
   const result = await response.json();
   if (!response.ok) throw Error(result.error || 'Chưa thể cập nhật sổ.');
@@ -34,7 +34,7 @@ export default function SharedRoom() {
   const [name, setName] = useState('');
   const [title, setTitle] = useState('');
   const [recovery, setRecovery] = useState('');
-  const [issuedKey, setIssuedKey] = useState(false);
+  const [personalCode, setPersonalCode] = useState('');
   const [bid, setBid] = useState('');
   const viewId = useRef(session?.id);
   const draftSession = useRef(null);
@@ -102,8 +102,9 @@ export default function SharedRoom() {
     event.preventDefault();
     run(async () => {
       const match = /^([0-9a-f]{32})\.([0-9a-f]{64})$/.exec(recovery.trim());
-      if (!match) throw Error('Mã cá nhân không đúng định dạng.');
-      const s = { id: match[1], key: match[2] };
+      const code = recovery.trim().toUpperCase();
+      if (!match && !/^[A-Z]{12}$/.test(code)) throw Error('Nhập đủ 12 chữ cái của mã cá nhân.');
+      const s = match ? { id: match[1], key: match[2] } : await request(null, 'recover', { code });
       enter(s, await request(s, 'read'));
       setRecovery('');
     });
@@ -138,7 +139,7 @@ export default function SharedRoom() {
       </section>
       {saved.length > 0 && <section className="shared-card"><h2>Sổ trên thiết bị này</h2>{saved.map(s => <a className="room-link" href={'?so='+s.id} key={s.id}>{s.title}</a>)}</section>}
       <section className="shared-card"><details><summary>Mở bằng mã cá nhân</summary><form onSubmit={restore}>
-        <label>Mã cá nhân<input type="password" autoComplete="off" required value={recovery} onChange={e => setRecovery(e.target.value)} /></label>
+        <label>Mã cá nhân<input type="password" placeholder="12 chữ cái in hoa" autoComplete="off" spellCheck={false} required value={recovery} onChange={e => setRecovery(e.target.value)} /></label>
         <button disabled={busy}>Mở sổ</button></form></details></section>
     </> : !room ? <section className="shared-card"><h1>Đang mở sổ…</h1><a href="?chung=1">Về danh sách sổ</a></section> : <>
       <section className="shared-card"><h1>{room.title}</h1>
@@ -179,7 +180,11 @@ export default function SharedRoom() {
       </section>}
       {room.phase === 'done' && <section className="shared-card"><h2>Dây họ đã hoàn tất</h2></section>}
       {!!room.history?.length && <section className="shared-card"><h2>Các kỳ đã lĩnh</h2>{room.history.map(h => <details key={h.number}><summary>Kỳ {h.number} · {memberName(h.winnerId)} · {formatVND(h.total)}</summary><p>Trần kỳ này {h.rate}%/năm · Bỏ lãi {formatVND(h.winningBid)}</p>{h.contributions.map(c => <p key={c.memberId}>{memberName(c.memberId)} · {formatVND(c.amount)}</p>)}</details>)}</section>}
-      <section className="shared-card"><details onToggle={e => setIssuedKey(e.currentTarget.open)}><summary>Mã cá nhân để mở sổ trên thiết bị khác</summary>{issuedKey && <label>Giữ riêng mã này. Người có mã có thể thao tác dưới tên bạn.<input readOnly value={session.id + '.' + session.key} onFocus={e => e.target.select()} /></label>}</details>
+      <section className="shared-card"><details onToggle={async e => {
+        if (!e.currentTarget.open || personalCode) return;
+        try { setPersonalCode((await request(session, 'issueCode')).code); }
+        catch (err) { setError(err.message); }
+      }}><summary>Mã cá nhân để mở sổ trên thiết bị khác</summary>{personalCode && <label>Giữ riêng mã này. Người có mã có thể thao tác dưới tên bạn.<input readOnly value={personalCode} onFocus={e => e.target.select()} /></label>}</details>
         <button className="secondary" disabled={busy} onClick={forgetDevice}>Quên sổ trên thiết bị này</button></section>
     </>}
   </main>;
